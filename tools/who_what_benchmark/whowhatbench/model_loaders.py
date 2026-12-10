@@ -441,12 +441,12 @@ def load_text2image_genai_pipeline(model_dir, device="CPU", ov_config=None, **kw
 
     ov_config = ov_config or {}
 
-    if device.upper().startswith("NPU"):
+    if device.upper().startswith("NPU") or kwargs.get("static_reshape") or kwargs.get("devices"):
         image_size = kwargs.get("image_size")
         if image_size is None or image_size <= 0:
             raise ValueError(
-                "A positive --image-size must be provided for text-to-image GenAI evaluation on NPU "
-                "because the pipeline must be reshaped to static dimensions before compilation"
+                "A positive --image-size must be provided for text-to-image GenAI evaluation with static shapes "
+                "because the pipeline must be reshaped before compilation"
             )
 
         pipe = openvino_genai.Text2ImagePipeline(model_dir)
@@ -465,7 +465,14 @@ def load_text2image_genai_pipeline(model_dir, device="CPU", ov_config=None, **kw
             width=image_size,
             guidance_scale=guidance_scale,
         )
-        pipe.compile(device, **ov_config)
+        devices = kwargs.get("devices")
+        if devices:
+            # Scope the options to the NPU stages so CPU stages do not receive NPU-only properties.
+            npu_options = {name: ov_config for name in set(devices) if name.upper().startswith("NPU")}
+            props = {"DEVICE_PROPERTIES": npu_options} if npu_options else {}
+            pipe.compile(*devices, **props)
+        else:
+            pipe.compile(device, **ov_config)
 
         wrapper = GenAIModelWrapper(pipe, model_dir, "text-to-image")
         if kwargs.get("adapters") is not None:

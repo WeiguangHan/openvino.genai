@@ -315,6 +315,20 @@ def parse_args():
         help="Text-to-image GenAI on NPU: static prompt length in tokens used when the pipeline is reshaped.",
     )
     parser.add_argument(
+        "--devices",
+        nargs=3,
+        metavar=("TEXT", "DENOISE", "VAE"),
+        default=None,
+        help="Text-to-image GenAI: devices for the text encoder, the transformer and the VAE decoder. "
+        "Implies --static-reshape and overrides --device.",
+    )
+    parser.add_argument(
+        "--static-reshape",
+        action="store_true",
+        help="Text-to-image GenAI: reshape the pipeline to static shapes before compiling on any device. "
+        "Always on for NPU. Needs --image-size.",
+    )
+    parser.add_argument(
         "--num-inference-steps",
         type=int,
         default=None,
@@ -601,12 +615,12 @@ def check_args(args):
     if (
         args.genai
         and args.model_type == "text-to-image"
-        and args.device.upper().startswith("NPU")
+        and (args.device.upper().startswith("NPU") or args.static_reshape or args.devices)
         and (args.image_size is None or args.image_size <= 0)
     ):
         raise ValueError(
-            "A positive --image-size must be provided for text-to-image GenAI evaluation on NPU "
-            "because the pipeline must be reshaped to static dimensions before compilation"
+            "A positive --image-size must be provided for text-to-image GenAI evaluation with static shapes "
+            "(NPU or --static-reshape) because the pipeline must be reshaped before compilation"
         )
     if args.adapters is not None and args.alphas is not None and len(args.adapters) != len(args.alphas):
         raise ValueError(
@@ -1890,6 +1904,8 @@ def main():
     if args.model_type == "text-to-image":
         kwargs["image_size"] = args.image_size
         kwargs["max_sequence_length"] = args.max_sequence_length
+        kwargs["static_reshape"] = args.static_reshape
+        kwargs["devices"] = args.devices
 
     if args.draft_model is not None:
         kwargs["draft_model"] = args.draft_model
